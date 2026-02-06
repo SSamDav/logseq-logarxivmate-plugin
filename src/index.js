@@ -10,7 +10,7 @@ Authors:: {{#each authors}}[[{{this}}]]{{#unless @last}}, {{/unless}}{{/each}}
 function isValidArxivUrl (url) {
     // Define the regular expressions for the two valid formats
     const absPattern = /^https:\/\/(www\.)?arxiv\.org\/abs\/[a-zA-Z0-9.]+$/;
-    const pdfPattern = /^https:\/\/(www\.)?arxiv\.org\/pdf\/[a-zA-Z0-9.]+\.pdf$/;
+    const pdfPattern = /^https:\/\/(www\.)?arxiv\.org\/pdf\/[a-zA-Z0-9.]+(\.pdf)?$/;
     // Test the URL against the regular expressions
     return absPattern.test(url) || pdfPattern.test(url);
 }
@@ -59,9 +59,14 @@ function createPaperBlocks (paperMetadata) {
 
 async function createPaperPage (url) {
     const paperMetadata = await extractPaperMetadata(url);
+    if (!paperMetadata) {
+        logseq.UI.showMsg("Failed to fetch paper metadata from arXiv.", "error");
+        return null;
+    }
     const paperBlocks = createPaperBlocks(paperMetadata);
     const newPage = await logseq.Editor.createPage(paperMetadata.title, {}, {
         createFirstBlock: false,
+        redirect: false,
     });
 
      
@@ -121,16 +126,26 @@ async function main () {
     logseq.Editor.registerSlashCommand(
       'Get Arxiv Paper',
       async () => {
-        const { content, uuid } = await logseq.Editor.getCurrentBlock();
+        const block = await logseq.Editor.getCurrentBlock();
+        if (!block) {
+            logseq.UI.showMsg("No block selected!", "error");
+            return;
+        }
+        const { content, uuid } = block;
         if (!isValidArxivUrl(content.trim())) {
-            logseq.UI.showMsg(`
-                Link not supported!
-                ${content}
-            `.trim(), "error");
+            logseq.UI.showMsg(`Link not supported!\n${content}`.trim(), "error");
         } else {
-            const newPage = await createPaperPage(content.trim());
-            logseq.Editor.updateBlock(uuid, `[[${newPage.originalName}]]`)
-        }     
+            try {
+                const newPage = await createPaperPage(content.trim());
+                if (newPage) {
+                    await logseq.Editor.updateBlock(uuid, `[[${newPage.originalName}]]`);
+                    logseq.App.pushState('page', { name: newPage.originalName });
+                }
+            } catch (e) {
+                console.error('LogArxivMate error:', e);
+                logseq.UI.showMsg("Failed to create paper page. Check console for details.", "error");
+            }
+        }
       },
     )
   }
